@@ -5,8 +5,19 @@ export default function DeviceHealth() {
     const [report, setReport] = useState(null)
     const [error, setError] = useState(false)
     const [now, setNow] = useState(Date.now())
-    const [warning, setWarning] = useState(20)
-    const [critical, setCritical] = useState(10)
+    const [warning, setWarning] = useState(() => {
+        const n = Number(localStorage.getItem('deviceHealthWarning') ?? 20)
+        return Number.isFinite(n) && n >= 0 && n <= 100 ? n : 20
+    })
+    const [critical, setCritical] = useState(() => {
+        const n = Number(localStorage.getItem('deviceHealthCritical') ?? 10)
+        return Number.isFinite(n) && n >= 0 && n <= 100 ? n : 10
+    })
+    const [selected, setSelected] = useState('')
+    useEffect(() => {
+        localStorage.setItem('deviceHealthWarning', String(warning))
+        localStorage.setItem('deviceHealthCritical', String(critical))
+    }, [warning, critical])
     useEffect(() => {
         let active = true, pending = false
         const refresh = async () => {
@@ -24,6 +35,7 @@ export default function DeviceHealth() {
     }, [])
     const history = (report?.recent || []).filter(row => row.event === 'device_health')
     const latest = [...new Map([...history].reverse().map(row => [row.installation_id || 'legacy:' + row.username, row])).values()]
+    const visibleHistory = selected ? history.filter(row => (row.installation_id || 'legacy:' + row.username) === selected) : history
     const battery = value => value == null ? 'N/D' : value + '%' + (value < critical ? ' · Crítica' : value < warning ? ' · Baja' : '')
     return <section className="space-y-3 rounded-xl border p-4">
         <h2 className="text-lg font-semibold">Salud de dispositivos</h2>
@@ -34,7 +46,7 @@ export default function DeviceHealth() {
             <label>Advertencia (%) <input type="number" min={critical} max="100" value={warning} onChange={e => setWarning(Math.max(critical, Math.min(100, Number(e.target.value))))}/></label>
             <label>Crítica (%) <input type="number" min="0" max={warning} value={critical} onChange={e => setCritical(Math.max(0, Math.min(warning, Number(e.target.value))))}/></label>
         </div>
-        <p className="text-muted text-xs">Umbrales locales de visualización, no guardados.</p>
+        <p className="text-muted text-xs">Umbrales guardados en este navegador, no compartidos con otros supervisores.</p>
         {!report && !error && <p>Cargando diagnóstico…</p>}
         {report && !latest.length && <p>Sin reportes recientes de salud.</p>}
         <div className="grid gap-3 sm:grid-cols-2">
@@ -49,8 +61,9 @@ export default function DeviceHealth() {
                 <p className="text-muted text-xs">{new Date(row.at).toLocaleString()}</p>
             </article>)}
         </div>
-        <details><summary>Historial reciente ({history.length})</summary>
-            {history.map((row, i) => <p key={i} className="text-sm">{new Date(row.at).toLocaleString()} · {row.username} · Celular {battery(row.battery_percent)} · Auricular {battery(row.headset_battery_percent)}</p>)}
+        <details><summary>Historial reciente ({visibleHistory.length})</summary>
+            <label>Equipo <select value={selected} onChange={e => setSelected(e.target.value)}><option value="">Todos</option>{latest.map(row => <option key={row.installation_id || 'legacy:' + row.username} value={row.installation_id || 'legacy:' + row.username}>{row.username} · {row.installation_id || 'Sin identificador'}</option>)}</select></label>
+            {visibleHistory.map((row, i) => <p key={i} className="text-sm">{new Date(row.at).toLocaleString()} · {row.username} · Celular {battery(row.battery_percent)} · Auricular {battery(row.headset_battery_percent)}</p>)}
         </details>
     </section>
 }
