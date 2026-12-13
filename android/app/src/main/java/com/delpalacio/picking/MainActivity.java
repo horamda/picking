@@ -537,6 +537,30 @@ public final class MainActivity extends Activity {
         }
         content=body;
     }
+    private String deviceHealthSummary() {
+        android.content.Intent battery=registerReceiver(null,new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
+        int level=battery==null?-1:battery.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL,-1);
+        int scale=battery==null?-1:battery.getIntExtra(android.os.BatteryManager.EXTRA_SCALE,-1);
+        int percent=level>=0 && scale>0?Math.round(100f*level/scale):-1;
+        String phone=percent<0?"N/D":percent+"%"+(percent<10?" · Crítica":percent<20?" · Baja":"");
+        int status=battery==null?-1:battery.getIntExtra(android.os.BatteryManager.EXTRA_STATUS,-1);
+        if(status==android.os.BatteryManager.BATTERY_STATUS_CHARGING || status==android.os.BatteryManager.BATTERY_STATUS_FULL)phone+=" · Cargando o completa";
+        int temp=battery==null?Integer.MIN_VALUE:battery.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE,Integer.MIN_VALUE);
+        if(temp!=Integer.MIN_VALUE)phone+=" · "+(temp/10f)+" °C";
+        String headset="N/D";
+        android.media.AudioManager audio=(android.media.AudioManager)getSystemService(AUDIO_SERVICE);
+        if(audio!=null){
+            try{
+                boolean connected=false;
+                for(android.media.AudioDeviceInfo device:audio.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)){
+                    int type=device.getType();
+                    if(type==android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO || type==android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || (Build.VERSION.SDK_INT>=31 && type==android.media.AudioDeviceInfo.TYPE_BLE_HEADSET))connected=true;
+                }
+                headset=connected?"Salida Bluetooth disponible":"Sin salida Bluetooth detectada";
+            }catch(SecurityException ignored){}
+        }
+        return "Celular: "+phone+"\nAuricular: "+headset+" · Batería N/D";
+    }
     private void listLoads() {
         if(!demo && api!=null && user!=null)PushRegistration.sync(this,api);
         currentScreen = "loads"; check = null; court = null;voiceNextLoadId=0;voiceNextCourt=0;voiceCourtCandidate=null;voiceConfirmFinish=false;
@@ -545,6 +569,10 @@ public final class MainActivity extends Activity {
         List<Integer> sortedCourts=new ArrayList<>(assigned);Collections.sort(sortedCourts);
         TextView assignments=text("Tus canchas: " + sortedCourts,14);content=body;
         if(!isController())voicePanel();
+        content=card(BORDER);
+        text("Salud del dispositivo",18);
+        text(deviceHealthSummary(),14);
+        content=body;
         pendingControls();
         task(this::fetchQueue, response -> {
             queueVersion=queueVersion(response);
