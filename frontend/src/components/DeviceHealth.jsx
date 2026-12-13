@@ -1,6 +1,25 @@
 import { useEffect, useState } from 'react'
 import api from '../api/axiosClient'
 
+function BatteryHistory({ rows }) {
+    const samples = rows.filter(row => Number.isFinite(Date.parse(row.at))).slice().sort((a,b) => Date.parse(a.at)-Date.parse(b.at))
+    if (!samples.length) return <p className="text-sm">Sin muestras para graficar.</p>
+    const start = Date.parse(samples[0].at), end = Date.parse(samples[samples.length-1].at)
+    const x = row => 36 + (Date.parse(row.at)-start)/Math.max(1,end-start)*554
+    const y = value => 125-value
+    return <figure>
+        <figcaption className="text-sm">Batería registrada (%) · muestras cargadas</figcaption>
+        <svg viewBox="0 0 610 150" role="img" aria-label="Historial de batería del celular y auricular" className="w-full">
+            {[0,25,50,75,100].map(n => <g key={n}><line x1="36" x2="590" y1={y(n)} y2={y(n)} stroke="currentColor" opacity=".15"/><text x="30" y={y(n)+4} textAnchor="end" fontSize="10" fill="currentColor">{n}%</text></g>)}
+            {[['battery_percent','#16a34a'],['headset_battery_percent','#2563eb']].map(([key,color]) => <g key={key}>
+                {samples.map((row,i) => Number.isFinite(row[key]) && row[key]>=0 && row[key]<=100 ? <circle key={i} cx={x(row)} cy={y(row[key])} r="3" fill={color}><title>{new Date(row.at).toLocaleString()} · {row[key]}%</title></circle> : null)}
+            </g>)}
+        </svg>
+        <p className="text-xs">Verde: celular · Azul: auricular · Sin punto: dato desconocido.</p>
+        <p className="text-xs">{new Date(start).toLocaleString()} — {new Date(end).toLocaleString()}</p>
+    </figure>
+}
+
 export default function DeviceHealth() {
     const [report, setReport] = useState(null)
     const [error, setError] = useState(false)
@@ -108,6 +127,7 @@ export default function DeviceHealth() {
             {archiveBusy && <p>Cargando historial…</p>}
             <p className="text-muted text-xs">El filtro de equipo se aplica a las páginas cargadas.</p>
             <label>Equipo <select value={selected} onChange={e => setSelected(e.target.value)}><option value="">Todos</option>{archiveDevices.map(row => <option key={row.installation_id || 'legacy:' + row.username} value={row.installation_id || 'legacy:' + row.username}>{row.username} · {row.installation_id || 'Sin identificador'}</option>)}</select></label>
+            {selected ? <BatteryHistory rows={visibleHistory}/> : <p className="text-sm">Seleccioná un equipo para graficar su batería.</p>}
             {visibleHistory.map((row, i) => <p key={i} className="text-sm">{new Date(row.at).toLocaleString()} · {row.username} · Celular {battery(row.battery_percent)} · Auricular {battery(row.headset_battery_percent)}</p>)}
             {archive?.next_before && <button type="button" disabled={archiveBusy} onClick={moreHistory}>Cargar más reportes</button>}
         </details>
