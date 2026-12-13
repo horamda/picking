@@ -80,7 +80,10 @@ public final class MainActivity extends Activity {
     private JSONArray products = new JSONArray(), operators = new JSONArray();
     private Set<Integer> assigned = new HashSet<>();
     private final Set<String> automaticallySpokenProducts = new HashSet<>();
-    private String filter = "Todos";
+    private String filter = "Pendientes";
+    private ScrollView screenScroll;
+    private TextView deviceHealthView;
+    private final Runnable healthTick=new Runnable(){public void run(){if(!visible)return;if(currentScreen.equals("loads") && deviceHealthView!=null)deviceHealthView.setText(deviceHealthSummary());handler.postDelayed(this,15000);}};
     private String currentScreen = "login";
     private int index = 0, requestVersion = 0, speechVersion = 0, currentStage = 0;
     private boolean demo = false, busy = false, voice = false, visible = false, ttsReady = false;
@@ -205,7 +208,7 @@ public final class MainActivity extends Activity {
             header.addView(label(title,22,INK,true));
             header.addView(label(user==null?"Operación de depósito":"Usuario: "+user.optString("username")+" · "+roleLabel(),13,MUTED,false));
         }
-        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);body=column();content=body;
+        ScrollView scroll=new ScrollView(this);screenScroll=scroll;deviceHealthView=null;scroll.setFillViewport(true);body=column();content=body;
         int horizontal=getResources().getDimensionPixelSize(R.dimen.content_horizontal_padding);content.setPadding(horizontal,dp(12),horizontal,dp(16));
         FrameLayout frame=new FrameLayout(this);frame.addView(content,new FrameLayout.LayoutParams(isCompact()?-1:Math.min(dp(640),getResources().getDisplayMetrics().widthPixels),-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL));scroll.addView(frame);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         status=label("",14,INK,false);status.setVisibility(View.GONE);content.addView(status);
@@ -435,7 +438,7 @@ public final class MainActivity extends Activity {
         return null;
     }
     private boolean canSeeCourt(JSONObject c) { return assigned.contains(c.optInt("numero")) || c.optBoolean("assistance", false); }
-    private boolean matches(JSONObject c) { return canSeeCourt(c) && (filter.equals("Todos") || filter.equals(processState(c))); }
+    private boolean matches(JSONObject c) { return canSeeCourt(c) && (filter.equals("Todos") || (filter.equals("Pendientes") && !processState(c).equals("Finalizados")) || filter.equals(processState(c))); }
     private String amount(JSONObject data,String key) {
         if(data.isNull(key) || !data.has(key))return "Pendiente";
         return java.text.NumberFormat.getNumberInstance(new java.util.Locale("es","AR")).format(data.optDouble(key));
@@ -562,6 +565,7 @@ public final class MainActivity extends Activity {
         return "Celular: "+phone+"\nAuricular: "+headset+" · Batería N/D";
     }
     private void listLoads() {
+        final int previousScroll=currentScreen.equals("loads") && screenScroll!=null?screenScroll.getScrollY():0;
         if(!demo && api!=null && user!=null)PushRegistration.sync(this,api);
         currentScreen = "loads"; check = null; court = null;voiceNextLoadId=0;voiceNextCourt=0;voiceCourtCandidate=null;voiceConfirmFinish=false;
         stopAudio(); check=null; screen("Tu próximo trabajo");
@@ -571,7 +575,7 @@ public final class MainActivity extends Activity {
         if(!isController())voicePanel();
         content=card(BORDER);
         text("Salud del dispositivo",18);
-        text(deviceHealthSummary(),14);
+        deviceHealthView=text(deviceHealthSummary(),14);
         content=body;
         pendingControls();
         task(this::fetchQueue, response -> {
@@ -641,8 +645,8 @@ public final class MainActivity extends Activity {
                 android.widget.ProgressBar progress=new android.widget.ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
                 progress.setMax(Math.max(1,total));progress.setProgress(done);content.addView(progress);
                 Spinner options=new Spinner(this);
-                options.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Todos","En curso","Sin iniciar","Pausados","Finalizados"}));
-                content.addView(options);options.setSelection(Arrays.asList("Todos","En curso","Sin iniciar","Pausados","Finalizados").indexOf(filter));
+                options.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Pendientes","Todos","En curso","Sin iniciar","Pausados","Finalizados"}));
+                content.addView(options);options.setSelection(Arrays.asList("Pendientes","Todos","En curso","Sin iniciar","Pausados","Finalizados").indexOf(filter));
                 button("Aplicar filtro",()->{filter=options.getSelectedItem().toString();listLoads();});
                 content=body;
             }
@@ -711,6 +715,7 @@ public final class MainActivity extends Activity {
             message(trucks.length()==0 ? "No tenés camiones habilitados pendientes. Actualizá o consultá al supervisor." : "");
             button("Actualizar trabajo",this::listLoads);
             content=disclosure("Mi sesión");button("Apariencia · "+appearanceLabel(),this::chooseAppearance);if(!isController())button("Notificaciones · Probar Firebase", () -> PushDiagnostics.show(this));button("Cerrar sesión", this::login);text("PickearYa · Android 0.25.0",14);content=body;
+            final ScrollView target=screenScroll;if(target!=null)target.post(()->{if(screenScroll==target && currentScreen.equals("loads"))target.scrollTo(0,previousScroll);});
         });
     }
     private void openLoad(int id) {
@@ -1303,8 +1308,8 @@ public final class MainActivity extends Activity {
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
     private void stopAudio(){speechVersion++;stopMic();if(tts!=null)tts.stop();if(!voice)stopVoiceSession();}
-    @Override protected void onResume(){super.onResume();visible=true;handler.removeCallbacks(clockTick);handler.post(clockTick);handler.removeCallbacks(syncQueue);handler.post(syncQueue);resumeVoiceAfterPermission();}
-    @Override protected void onPause(){visible=false;handler.removeCallbacks(syncQueue);handler.removeCallbacks(clockTick);super.onPause();}
+    @Override protected void onResume(){super.onResume();visible=true;handler.removeCallbacks(clockTick);handler.post(clockTick);handler.removeCallbacks(syncQueue);handler.post(syncQueue);handler.removeCallbacks(healthTick);handler.post(healthTick);resumeVoiceAfterPermission();}
+    @Override protected void onPause(){visible=false;handler.removeCallbacks(healthTick);handler.removeCallbacks(syncQueue);handler.removeCallbacks(clockTick);super.onPause();}
     @Override public void onBackPressed(){
         if(busy){message("Esperá a que termine la operación.");return;}
         if(currentScreen.equals("shortage")){stopAudio();product();return;}
