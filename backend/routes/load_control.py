@@ -35,7 +35,7 @@ load_control_bp = Blueprint('load_control', __name__)
 MANAGERS = ('administrador', 'supervisor')
 DEVICE_EVENTS = {'voice_activation_started', 'voice_ready', 'voice_activation_failed',
                  'voice_stopped', 'recognition_accepted', 'recognition_rejected',
-                 'push_registration_ready', 'push_registration_failed'}
+                 'push_registration_ready', 'push_registration_failed', 'device_health'}
 
 
 @load_control_bp.post('/device-events')
@@ -56,9 +56,27 @@ def device_event():
         fail('Contexto técnico inválido.')
     if duration_ms is not None and (type(duration_ms) is not int or not 0 <= duration_ms <= 600000):
         fail('Duración técnica inválida.')
+    health = {}
+    if event == 'device_health':
+        if platform != 'android':
+            fail('Plataforma de salud inválida.')
+        for key, low, high in (('battery_percent', 0, 100), ('headset_battery_percent', 0, 100),
+                               ('battery_temperature_tenths', -400, 1000)):
+            value = data.get(key)
+            if value is not None:
+                if type(value) is not int or not low <= value <= high:
+                    fail('Indicador de salud inválido.')
+                health[key] = value
+        for key in ('charging', 'bluetooth_audio_available'):
+            value = data.get(key)
+            if value is not None:
+                if type(value) is not bool:
+                    fail('Indicador de salud inválido.')
+                health[key] = value
     if os.environ.get('DEVICE_TELEMETRY_ENABLED') != '1':
         return jsonify(ok=True, recorded=False), 202
     details = dict(version=1, platform=platform)
+    details.update(health)
     if version:
         details['client_version'] = version
     if error_code:
