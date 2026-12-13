@@ -5,14 +5,27 @@ export default function DeviceHealth() {
     const [report, setReport] = useState(null)
     const [error, setError] = useState(false)
     const [now, setNow] = useState(Date.now())
-    const [warning, setWarning] = useState(() => {
-        const n = Number(localStorage.getItem('deviceHealthWarning') ?? 20)
-        return Number.isFinite(n) && n >= 0 && n <= 100 ? n : 20
-    })
-    const [critical, setCritical] = useState(() => {
-        const n = Number(localStorage.getItem('deviceHealthCritical') ?? 10)
-        return Number.isFinite(n) && n >= 0 && n <= 100 ? n : 10
-    })
+    const [warning, setWarning] = useState(20)
+    const [critical, setCritical] = useState(10)
+    const [staleSeconds, setStaleSeconds] = useState(120)
+    const [editable, setEditable] = useState(false)
+    const [settingsMessage, setSettingsMessage] = useState('')
+    const [saving, setSaving] = useState(false)
+    useEffect(() => {
+        let active = true
+        api.get('/load-control/device-health-settings', {timeout:10000}).then(({data}) => {
+            if (active) {setWarning(data.warning); setCritical(data.critical); setStaleSeconds(data.stale_seconds); setEditable(data.editable)}
+        }).catch(() => {if(active) setSettingsMessage('No se pudo consultar la configuración compartida.')})
+        return () => {active=false}
+    }, [])
+    const saveSettings = async () => {
+        setSaving(true)
+        try {
+            await api.put('/load-control/device-health-settings', {warning, critical, stale_seconds: staleSeconds}, {timeout:10000})
+            setSettingsMessage('Configuración compartida guardada.')
+        } catch {setSettingsMessage('No se pudo guardar la configuración.')}
+        finally {setSaving(false)}
+    }
     const [selected, setSelected] = useState('')
     const [days, setDays] = useState(7)
     const [archive, setArchive] = useState(null)
@@ -41,10 +54,6 @@ export default function DeviceHealth() {
         finally { setArchiveBusy(false) }
     }
     useEffect(() => {
-        localStorage.setItem('deviceHealthWarning', String(warning))
-        localStorage.setItem('deviceHealthCritical', String(critical))
-    }, [warning, critical])
-    useEffect(() => {
         let active = true, pending = false
         const refresh = async () => {
             if (pending) return
@@ -71,17 +80,20 @@ export default function DeviceHealth() {
         {error && <p role="alert">No se pudo actualizar. Los datos anteriores pueden estar desactualizados.</p>}
         {report && !report.enabled && <p>Telemetría deshabilitada en el servidor.</p>}
         <div className="flex flex-wrap gap-4 text-sm">
-            <label>Advertencia (%) <input type="number" min={critical} max="100" value={warning} onChange={e => setWarning(Math.max(critical, Math.min(100, Number(e.target.value))))}/></label>
-            <label>Crítica (%) <input type="number" min="0" max={warning} value={critical} onChange={e => setCritical(Math.max(0, Math.min(warning, Number(e.target.value))))}/></label>
+            <label>Advertencia (%) <input type="number" disabled={!editable || saving} min={critical} max="100" value={warning} onChange={e => setWarning(Math.max(critical, Math.min(100, Number(e.target.value))))}/></label>
+            <label>Crítica (%) <input type="number" disabled={!editable || saving} min="0" max={warning} value={critical} onChange={e => setCritical(Math.max(0, Math.min(warning, Number(e.target.value))))}/></label>
         </div>
-        <p className="text-muted text-xs">Umbrales guardados en este navegador, no compartidos con otros supervisores.</p>
+        <p className="text-muted text-xs">Umbrales compartidos. Solo administración puede guardarlos.</p>
+        <label>Sin reporte (segundos) <input type="number" min="90" max="3600" disabled={!editable || saving} value={staleSeconds} onChange={e => setStaleSeconds(Math.max(90, Math.min(3600, Number(e.target.value))))}/></label>
+        {editable && <button type="button" disabled={saving} onClick={saveSettings}>Guardar umbrales</button>}
+        {settingsMessage && <p role="status">{settingsMessage}</p>}
         {!report && !error && <p>Cargando diagnóstico…</p>}
         {report && !latest.length && <p>Sin reportes recientes de salud.</p>}
         <div className="grid gap-3 sm:grid-cols-2">
             {latest.map(row => <article key={row.installation_id || 'legacy:' + row.username} className="rounded-lg border p-3">
                 <h3 className="font-semibold">{row.username || 'Operario desconocido'}</h3>
                 <p className="text-muted text-xs">Equipo: {row.installation_id || 'Sin identificador'}</p>
-                <p>{now - Date.parse(row.at) > 120000 ? 'Sin reporte reciente' : 'Reporte reciente'}</p>
+                <p>{now - Date.parse(row.at) > staleSeconds * 1000 ? 'Sin reporte reciente' : 'Reporte reciente'}</p>
                 <p>Celular: {battery(row.battery_percent)} {row.charging === true ? '· Cargando' : ''}</p>
                 <p>Temperatura: {row.battery_temperature_tenths == null ? 'N/D' : row.battery_temperature_tenths / 10 + ' °C'}</p>
                 <p>Audio Bluetooth: {row.bluetooth_audio_available == null ? 'N/D' : row.bluetooth_audio_available ? 'Disponible' : 'No detectado'}</p>
