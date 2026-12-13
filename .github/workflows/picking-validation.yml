@@ -77,3 +77,27 @@ jobs:
       - name: Android unit tests and lint
         working-directory: android
         run: bash gradlew --no-daemon testDebugUnitTest lintDebug
+      - name: Assemble isolated debug APK
+        working-directory: android
+        run: bash gradlew --no-daemon assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pickearya-ci-debug-no-real-firebase
+          path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
+  baseline-planning:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r backend/tests/requirements.txt
+      - name: Reproduce planning failures on unmodified base
+        working-directory: backend
+        run: |
+          PYTHONPATH=tests:. python -m unittest test_load_control.ControlFlowTest.test_dispatch_individual_queue_and_truck_summary test_load_control.ControlFlowTest.test_dispatch_preview_calculates_unsaved_selection_without_writes
