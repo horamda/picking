@@ -125,6 +125,30 @@ def device_diagnostics():
         privacy='No se almacenan audio, transcripciones, tokens push ni identificadores de hardware. Salud puede incluir un UUID aleatorio de instalación.')
 
 
+@load_control_bp.get('/device-health-history')
+@roles_required(*MANAGERS)
+def device_health_history():
+    """Bounded, paginated health history, separate from recognition events."""
+    try:
+        days = int(request.args.get('days', 7))
+        before = int(request.args.get('before', 0))
+        limit = int(request.args.get('limit', 100))
+    except (TypeError, ValueError):
+        fail('Parámetros de historial inválidos.')
+    if not 1 <= days <= 31 or not 1 <= limit <= 200 or before < 0:
+        fail('Parámetros de historial fuera de rango.')
+    query = db.session.query(LogEntry, User.username).outerjoin(User, User.id == LogEntry.user_id).filter(
+        LogEntry.entity == 'device_telemetry', LogEntry.action == 'device_health',
+        LogEntry.timestamp >= datetime.utcnow() - timedelta(days=days))
+    if before:
+        query = query.filter(LogEntry.id < before)
+    rows = query.order_by(LogEntry.id.desc()).limit(limit + 1).all()
+    items = [dict(event=entry.action, username=username, at=entry.timestamp.isoformat()+'Z',
+                  **json.loads(entry.details or '{}')) for entry, username in rows[:limit]]
+    return jsonify(items=items, next_before=rows[limit-1][0].id if len(rows)>limit else None,
+                   days=days, enabled=os.environ.get('DEVICE_TELEMETRY_ENABLED') == '1')
+
+
 @load_control_bp.route('/push/device', methods=['POST', 'DELETE'])
 @roles_required('operador', 'palletizador')
 def push_device():
