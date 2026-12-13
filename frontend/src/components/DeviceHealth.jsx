@@ -92,6 +92,12 @@ export default function DeviceHealth() {
     const archiveRows = archive?.items || []
     const archiveDevices = [...new Map([...archiveRows, ...latest].map(row => [row.installation_id || 'legacy:' + row.username, row])).values()]
     const visibleHistory = selected ? archiveRows.filter(row => (row.installation_id || 'legacy:' + row.username) === selected) : archiveRows
+    const alerts = latest.flatMap(row => {
+        const key = row.installation_id || 'legacy:' + row.username
+        const name = row.username || 'Operario desconocido'
+        if (now - Date.parse(row.at) > staleSeconds * 1000) return [{key:key+':stale', name, message:'Sin reporte reciente', severity:'warning'}]
+        return [['Celular', row.battery_percent], ['Auricular', row.headset_battery_percent]].filter(([,value]) => Number.isFinite(value) && value < warning).map(([label,value]) => ({key:key+':'+label,name,message:label+' al '+value+'%',severity:value<critical?'critical':'warning'}))
+    })
     const battery = value => value == null ? 'N/D' : value + '%' + (value < critical ? ' · Crítica' : value < warning ? ' · Baja' : '')
     return <section className="space-y-3 rounded-xl border p-4">
         <h2 className="text-lg font-semibold">Salud de dispositivos</h2>
@@ -108,6 +114,12 @@ export default function DeviceHealth() {
         {settingsMessage && <p role="status">{settingsMessage}</p>}
         {!report && !error && <p>Cargando diagnóstico…</p>}
         {report && !latest.length && <p>Sin reportes recientes de salud.</p>}
+        {report?.enabled && <section aria-label="Alertas de salud" className="space-y-2">
+            <h3 className="font-semibold">Alertas activas ({alerts.length})</h3>
+            {error && <p className="text-sm">Alertas calculadas con el último reporte disponible.</p>}
+            {!alerts.length && <p className="text-sm">Sin alertas en los equipos reportados.</p>}
+            {alerts.map(alert => <p key={alert.key} className={alert.severity==='critical'?'rounded border border-red-500 p-2':'rounded border border-amber-500 p-2'}>{alert.severity==='critical'?'Crítica':'Advertencia'} · {alert.name} · {alert.message}</p>)}
+        </section>}
         <div className="grid gap-3 sm:grid-cols-2">
             {latest.map(row => <article key={row.installation_id || 'legacy:' + row.username} className="rounded-lg border p-3">
                 <h3 className="font-semibold">{row.username || 'Operario desconocido'}</h3>
