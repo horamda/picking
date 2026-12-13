@@ -125,6 +125,29 @@ def device_diagnostics():
         privacy='No se almacenan audio, transcripciones, tokens push ni identificadores de hardware. Salud puede incluir un UUID aleatorio de instalación.')
 
 
+@load_control_bp.route('/device-health-settings', methods=['GET', 'PUT'])
+@roles_required(*MANAGERS)
+def device_health_settings():
+    defaults = dict(warning=20, critical=10, stale_seconds=120)
+    if request.method == 'PUT':
+        if g.current_user.role.name != 'administrador':
+            fail('Solo administración puede modificar los umbrales.', 403)
+        data = body()
+        warning, critical, stale = (data.get(k) for k in ('warning', 'critical', 'stale_seconds'))
+        if any(type(v) is not int for v in (warning, critical, stale)) or not (0 <= critical <= warning <= 100 and 90 <= stale <= 3600):
+            fail('Umbrales inválidos.')
+        defaults = dict(warning=warning, critical=critical, stale_seconds=stale)
+        db.session.add(LogEntry(user_id=g.current_user.id, action='device_health_settings',
+            entity='device_health_configuration', details=json.dumps(defaults)))
+        db.session.commit()
+    else:
+        row = LogEntry.query.filter_by(entity='device_health_configuration',
+            action='device_health_settings').order_by(LogEntry.id.desc()).first()
+        if row:
+            defaults.update(json.loads(row.details))
+    return jsonify(**defaults, editable=g.current_user.role.name == 'administrador')
+
+
 @load_control_bp.get('/device-health-history')
 @roles_required(*MANAGERS)
 def device_health_history():
