@@ -1,3 +1,4 @@
+import DeviceHealth from '../components/DeviceHealth'
 import { Link } from 'react-router-dom'
 import { NAVIGATION, ADMIN_GROUPS } from '../utils/navigation'
 import { NavIcon } from '../components/NavIcon'
@@ -24,6 +25,7 @@ export default function AdminPage() {
                 <Link to="/importaciones" className={`btn-quiet ${action}`}>Importar datos</Link>
             </div>
         </header>
+        <DeviceHealth />
         {visibleGroups.map(([title, keys]) => <section key={title}>
             <div className="mb-3.5 flex flex-wrap items-baseline gap-x-3 gap-y-1">
                 <h2 className="text-[15px] font-semibold leading-[22px]">{title}</h2>
