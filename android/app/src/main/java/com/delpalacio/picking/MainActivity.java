@@ -83,7 +83,21 @@ public final class MainActivity extends Activity {
     private String filter = "Pendientes";
     private ScrollView screenScroll;
     private TextView deviceHealthView;
-    private final Runnable healthTick=new Runnable(){public void run(){if(!visible)return;if(currentScreen.equals("loads") && deviceHealthView!=null)deviceHealthView.setText(deviceHealthSummary());handler.postDelayed(this,15000);}};
+    private final ExecutorService healthNetwork=Executors.newSingleThreadExecutor();
+    private boolean healthSending;
+    private long lastHealthAttempt=-60000;
+    private final Runnable healthTick=new Runnable(){public void run(){
+        if(!visible)return;
+        if(currentScreen.equals("loads") && deviceHealthView!=null)deviceHealthView.setText(deviceHealthSummary());
+        long now=android.os.SystemClock.elapsedRealtime();
+        if(!demo && api!=null && user!=null && !healthSending && now-lastHealthAttempt>=60000){
+            lastHealthAttempt=now;healthSending=true;
+            Api session=new Api(api.base);session.token=api.token;
+            JSONObject snapshot=new JSONObject();deviceHealthSummary(snapshot);
+            healthNetwork.execute(()->{try{session.request("POST","/load-control/device-events",snapshot);}catch(Exception ignored){}finally{handler.post(()->healthSending=false);}});
+        }
+        handler.postDelayed(this,15000);
+    }};
     private String currentScreen = "login";
     private int index = 0, requestVersion = 0, speechVersion = 0, currentStage = 0;
     private boolean demo = false, busy = false, voice = false, visible = false, ttsReady = false;
@@ -372,7 +386,7 @@ public final class MainActivity extends Activity {
     private void login() {
         PushRegistration.logout(this);
         requestVersion++; knownTasks=null;
-        currentScreen = "login"; load = null; court = null; filter = "Todos";
+        currentScreen = "login"; load = null; court = null; filter = "Pendientes";
         voice = false; stopAudio(); check = null; demo = false; api = null; user = null; screen("Picking por voz");
         content=card(BORDER);text("Tu jornada, paso a paso",22);text("Ingresá para ver tus cargas y preparar cada producto con asistencia por voz.",14);gap(10);
         LinearLayout loginForm=content, serverFields=column();content.addView(serverFields);content=serverFields;text("Dirección del servidor",13);
@@ -540,15 +554,23 @@ public final class MainActivity extends Activity {
         }
         content=body;
     }
-    private String deviceHealthSummary() {
+    private String deviceHealthSummary(){return deviceHealthSummary(new JSONObject());}
+    private String deviceHealthSummary(JSONObject snapshot) {
+        try{snapshot.put("event","device_health");snapshot.put("platform","android");}catch(JSONException ignored){}
         android.content.Intent battery=registerReceiver(null,new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
         int level=battery==null?-1:battery.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL,-1);
         int scale=battery==null?-1:battery.getIntExtra(android.os.BatteryManager.EXTRA_SCALE,-1);
         int percent=level>=0 && scale>0?Math.round(100f*level/scale):-1;
+        try{if(percent>=0 && percent<=100)snapshot.put("battery_percent",percent);}catch(JSONException ignored){}
         String phone=percent<0?"N/D":percent+"%"+(percent<10?" · Crítica":percent<20?" · Baja":"");
         int status=battery==null?-1:battery.getIntExtra(android.os.BatteryManager.EXTRA_STATUS,-1);
         if(status==android.os.BatteryManager.BATTERY_STATUS_CHARGING || status==android.os.BatteryManager.BATTERY_STATUS_FULL)phone+=" · Cargando o completa";
         int temp=battery==null?Integer.MIN_VALUE:battery.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE,Integer.MIN_VALUE);
+        try{
+            if(status==android.os.BatteryManager.BATTERY_STATUS_CHARGING || status==android.os.BatteryManager.BATTERY_STATUS_FULL)snapshot.put("charging",true);
+            else if(status==android.os.BatteryManager.BATTERY_STATUS_DISCHARGING || status==android.os.BatteryManager.BATTERY_STATUS_NOT_CHARGING)snapshot.put("charging",false);
+            if(temp>=-400 && temp<=1000)snapshot.put("battery_temperature_tenths",temp);
+        }catch(JSONException ignored){}
         if(temp!=Integer.MIN_VALUE)phone+=" · "+(temp/10f)+" °C";
         String headset="N/D";
         android.media.AudioManager audio=(android.media.AudioManager)getSystemService(AUDIO_SERVICE);
@@ -560,6 +582,7 @@ public final class MainActivity extends Activity {
                     if(type==android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO || type==android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || (Build.VERSION.SDK_INT>=31 && type==android.media.AudioDeviceInfo.TYPE_BLE_HEADSET))connected=true;
                 }
                 headset=connected?"Salida Bluetooth disponible":"Sin salida Bluetooth detectada";
+                try{snapshot.put("bluetooth_audio_available",connected);}catch(JSONException ignored){}
             }catch(SecurityException ignored){}
         }
         return "Celular: "+phone+"\nAuricular: "+headset+" · Batería N/D";
@@ -1322,5 +1345,5 @@ public final class MainActivity extends Activity {
             .setMessage("¿Querés salir de PickearYa?")
             .setNegativeButton("Quedarme",null).setPositiveButton("Salir",(d,w)->finish()).show();
     }
-    @Override protected void onDestroy(){requestVersion++;voice=false;stopAudio();if(tts!=null)tts.shutdown();handler.removeCallbacksAndMessages(null);network.shutdown();super.onDestroy();}
+    @Override protected void onDestroy(){requestVersion++;voice=false;stopAudio();if(tts!=null)tts.shutdown();handler.removeCallbacksAndMessages(null);network.shutdown();healthNetwork.shutdownNow();super.onDestroy();}
 }
