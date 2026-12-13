@@ -94,6 +94,10 @@ public final class MainActivity extends Activity {
             lastHealthAttempt=now;healthSending=true;
             Api session=new Api(api.base);session.token=api.token;
             JSONObject snapshot=new JSONObject();deviceHealthSummary(snapshot);
+            android.content.SharedPreferences prefs=getSharedPreferences("device_health",MODE_PRIVATE);
+            String installation=prefs.getString("installation_id",null);
+            if(installation==null){installation=java.util.UUID.randomUUID().toString();prefs.edit().putString("installation_id",installation).apply();}
+            try{snapshot.put("installation_id",installation);}catch(JSONException ignored){}
             healthNetwork.execute(()->{try{session.request("POST","/load-control/device-events",snapshot);}catch(Exception ignored){}finally{handler.post(()->healthSending=false);}});
         }
         handler.postDelayed(this,15000);
