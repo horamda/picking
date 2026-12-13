@@ -92,6 +92,23 @@ class DeviceTelemetryTest(Fixture):
         self.assertEqual(report['recent'][0]['headset_battery_percent'], 0)
         self.assertEqual(LogEntry.query.filter_by(entity='device_telemetry').count(), 1)
 
+    def test_health_history_pagination_and_permissions(self):
+        with patch.dict(os.environ, {'DEVICE_TELEMETRY_ENABLED': '1'}):
+            for percent in (80, 60, 40):
+                self.event({'event': 'device_health', 'platform': 'android', 'battery_percent': percent})
+            self.event({'event': 'voice_ready', 'platform': 'android'})
+            url = '/api/load-control/device-health-history'
+            admin = {'Authorization': 'Bearer ' + self.tokens['admin']}
+            picker = {'Authorization': 'Bearer ' + self.tokens['picker']}
+            first = self.client.get(url + '?limit=2', headers=admin)
+            self.assertEqual(first.status_code, 200)
+            self.assertEqual([r['battery_percent'] for r in first.json['items']], [40, 60])
+            second = self.client.get(url + '?limit=2&before=' + str(first.json['next_before']), headers=admin)
+            self.assertEqual([r['battery_percent'] for r in second.json['items']], [80])
+            self.assertIsNone(second.json['next_before'])
+            self.assertEqual(self.client.get(url, headers=picker).status_code, 403)
+            self.assertEqual(self.client.get(url + '?limit=201', headers=admin).status_code, 400)
+
     def test_diagnostics_permissions_and_range(self):
         self.diagnostics(user='picker', expected=403)
         self.diagnostics('?days=0', expected=400)
