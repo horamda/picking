@@ -23,11 +23,11 @@ export default function DeviceHealth() {
         return () => { active = false; clearInterval(timer) }
     }, [])
     const history = (report?.recent || []).filter(row => row.event === 'device_health')
-    const latest = [...new Map([...history].reverse().map(row => [row.username, row])).values()]
+    const latest = [...new Map([...history].reverse().map(row => [row.installation_id || 'legacy:' + row.username, row])).values()]
     const battery = value => value == null ? 'N/D' : value + '%' + (value < critical ? ' · Crítica' : value < warning ? ' · Baja' : '')
     return <section className="space-y-3 rounded-xl border p-4">
         <h2 className="text-lg font-semibold">Salud de dispositivos</h2>
-        <p className="text-muted text-sm">Último reporte por operario (no identifica equipos individuales). Solo aplicación visible.</p>
+        <p className="text-muted text-sm">Último reporte por instalación; versiones anteriores se agrupan por operario. Solo aplicación visible.</p>
         {error && <p role="alert">No se pudo actualizar. Los datos anteriores pueden estar desactualizados.</p>}
         {report && !report.enabled && <p>Telemetría deshabilitada en el servidor.</p>}
         <div className="flex flex-wrap gap-4 text-sm">
@@ -38,8 +38,9 @@ export default function DeviceHealth() {
         {!report && !error && <p>Cargando diagnóstico…</p>}
         {report && !latest.length && <p>Sin reportes recientes de salud.</p>}
         <div className="grid gap-3 sm:grid-cols-2">
-            {latest.map(row => <article key={row.username} className="rounded-lg border p-3">
+            {latest.map(row => <article key={row.installation_id || 'legacy:' + row.username} className="rounded-lg border p-3">
                 <h3 className="font-semibold">{row.username || 'Operario desconocido'}</h3>
+                <p className="text-muted text-xs">Equipo: {row.installation_id || 'Sin identificador'}</p>
                 <p>{now - Date.parse(row.at) > 120000 ? 'Sin reporte reciente' : 'Reporte reciente'}</p>
                 <p>Celular: {battery(row.battery_percent)} {row.charging === true ? '· Cargando' : ''}</p>
                 <p>Temperatura: {row.battery_temperature_tenths == null ? 'N/D' : row.battery_temperature_tenths / 10 + ' °C'}</p>
