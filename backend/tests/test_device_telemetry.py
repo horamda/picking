@@ -109,6 +109,19 @@ class DeviceTelemetryTest(Fixture):
             self.assertEqual(self.client.get(url, headers=picker).status_code, 403)
             self.assertEqual(self.client.get(url + '?limit=201', headers=admin).status_code, 400)
 
+    def test_shared_health_settings(self):
+        url = '/api/load-control/device-health-settings'
+        admin = {'Authorization': 'Bearer ' + self.tokens['admin']}
+        picker = {'Authorization': 'Bearer ' + self.tokens['picker']}
+        self.assertEqual(self.client.get(url, headers=admin).json['warning'], 20)
+        self.assertEqual(self.client.get(url, headers=picker).status_code, 403)
+        values = dict(warning=25, critical=12, stale_seconds=180)
+        self.assertEqual(self.client.put(url, json=values, headers=picker).status_code, 403)
+        self.assertEqual(self.client.put(url, json=dict(values, critical=30), headers=admin).status_code, 400)
+        self.assertEqual(self.client.put(url, json=values, headers=admin).status_code, 200)
+        self.assertEqual(self.client.get(url, headers=admin).json['stale_seconds'], 180)
+        self.assertEqual(LogEntry.query.filter_by(entity='device_health_configuration').count(), 1)
+
     def test_diagnostics_permissions_and_range(self):
         self.diagnostics(user='picker', expected=403)
         self.diagnostics('?days=0', expected=400)
