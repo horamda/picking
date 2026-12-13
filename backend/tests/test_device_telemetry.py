@@ -80,6 +80,18 @@ class DeviceTelemetryTest(Fixture):
                 self.event(dict({'event': 'device_health', 'platform': 'android'}, **fields), expected=400)
         self.assertEqual(LogEntry.query.filter_by(entity='device_telemetry').count(), 0)
 
+    def test_health_installation_identifier(self):
+        identifier = '12345678-1234-4234-8234-123456789abc'
+        with patch.dict(os.environ, {'DEVICE_TELEMETRY_ENABLED': '1'}):
+            self.event({'event': 'device_health', 'platform': 'android',
+                        'installation_id': identifier, 'headset_battery_percent': 0})
+            self.event({'event': 'device_health', 'platform': 'android',
+                        'installation_id': 'hardware-address'}, expected=400)
+            report = self.diagnostics()
+        self.assertEqual(report['recent'][0]['installation_id'], identifier)
+        self.assertEqual(report['recent'][0]['headset_battery_percent'], 0)
+        self.assertEqual(LogEntry.query.filter_by(entity='device_telemetry').count(), 1)
+
     def test_diagnostics_permissions_and_range(self):
         self.diagnostics(user='picker', expected=403)
         self.diagnostics('?days=0', expected=400)
