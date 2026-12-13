@@ -56,9 +56,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Verify preinstalled Android SDK
-        run: sdkmanager --version
-      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - run: sdkmanager --version
       - name: Prepare verified Spanish model
         working-directory: android
         run: |
