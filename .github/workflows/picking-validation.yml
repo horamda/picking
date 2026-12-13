@@ -12,10 +12,29 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: '3.12'
       - run: pip install -r backend/tests/requirements.txt
-      - run: python -m unittest discover -s tests -p 'test_*.py'
+      - name: Run isolated test modules
         working-directory: backend
+        run: |
+          status=0
+          for test in tests/test_*.py; do
+            if [ "$test" = tests/test_warehouse_concurrency.py ]; then continue; fi
+            python -m unittest discover -s tests -p "$(basename "$test")" || status=1
+          done
+          exit "$status"
+      - name: Run disposable PostgreSQL concurrency tests
+        if: always()
+        working-directory: backend
+        run: |
+          docker run --detach --name picking-concurrency-test -p 127.0.0.1:55433:5432 -e POSTGRES_PASSWORD=picking-local-test-only -e POSTGRES_DB=picking_test postgres:16-alpine
+          trap 'docker rm -f picking-concurrency-test' EXIT
+          for i in $(seq 1 30); do
+            if docker exec picking-concurrency-test pg_isready -U postgres -d picking_test; then break; fi
+            sleep 2
+          done
+          docker exec picking-concurrency-test pg_isready -U postgres -d picking_test
+          python tests/test_warehouse_concurrency.py
   frontend:
     runs-on: ubuntu-latest
     defaults:
@@ -37,7 +56,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
+      - name: Verify preinstalled Android SDK
+        run: sdkmanager --version
       - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
       - name: Prepare verified Spanish model
         working-directory: android
