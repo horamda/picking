@@ -60,6 +60,11 @@ def device_event():
     if event == 'device_health':
         if platform != 'android':
             fail('Plataforma de salud inválida.')
+        installation = data.get('installation_id')
+        if installation is not None:
+            if not isinstance(installation, str) or not re.fullmatch(r'[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}', installation):
+                fail('Identificador de instalación inválido.')
+            health['installation_id'] = installation
         for key, low, high in (('battery_percent', 0, 100), ('headset_battery_percent', 0, 100),
                                ('battery_temperature_tenths', -400, 1000)):
             value = data.get(key)
@@ -117,7 +122,7 @@ def device_diagnostics():
                          maximum_ms=max(values)) for key, values in durations.items()}
     return jsonify(enabled=os.environ.get('DEVICE_TELEMETRY_ENABLED') == '1', days=days,
         total=len(rows), counts=counts, platforms=platforms, latency=latency, recent=recent,
-        privacy='No se almacenan audio, transcripciones, tokens push ni identificadores del dispositivo.')
+        privacy='No se almacenan audio, transcripciones, tokens push ni identificadores de hardware. Salud puede incluir un UUID aleatorio de instalación.')
 
 
 @load_control_bp.route('/push/device', methods=['POST', 'DELETE'])
