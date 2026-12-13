@@ -59,6 +59,27 @@ class DeviceTelemetryTest(Fixture):
                         'error_code': 'mensaje con espacios'}, expected=400)
             self.event({'event': 'recognition_rejected', 'platform': 'web'})
 
+    def test_health_allowlist_and_unknown_battery(self):
+        with patch.dict(os.environ, {'DEVICE_TELEMETRY_ENABLED': '1'}):
+            self.event({'event': 'device_health', 'platform': 'android',
+                        'battery_percent': 18, 'charging': False,
+                        'bluetooth_audio_available': True, 'headset_battery_percent': None,
+                        'battery_temperature_tenths': 320, 'device_token': 'secret'})
+            report = self.diagnostics()
+        detail = json.loads(LogEntry.query.filter_by(entity='device_telemetry').one().details)
+        self.assertEqual(detail['battery_percent'], 18)
+        self.assertNotIn('headset_battery_percent', detail)
+        self.assertNotIn('device_token', detail)
+        self.assertEqual(report['recent'][0]['battery_temperature_tenths'], 320)
+
+    def test_health_rejects_invalid_values(self):
+        with patch.dict(os.environ, {'DEVICE_TELEMETRY_ENABLED': '1'}):
+            for fields in ({'battery_percent': 101}, {'battery_percent': True},
+                           {'headset_battery_percent': -1}, {'charging': 'false'},
+                           {'battery_temperature_tenths': 1001}, {'platform': 'web'}):
+                self.event(dict({'event': 'device_health', 'platform': 'android'}, **fields), expected=400)
+        self.assertEqual(LogEntry.query.filter_by(entity='device_telemetry').count(), 0)
+
     def test_diagnostics_permissions_and_range(self):
         self.diagnostics(user='picker', expected=403)
         self.diagnostics('?days=0', expected=400)
