@@ -14,6 +14,32 @@ export default function DeviceHealth() {
         return Number.isFinite(n) && n >= 0 && n <= 100 ? n : 10
     })
     const [selected, setSelected] = useState('')
+    const [days, setDays] = useState(7)
+    const [archive, setArchive] = useState(null)
+    const [archiveError, setArchiveError] = useState(false)
+    const [archiveBusy, setArchiveBusy] = useState(false)
+    const [archiveOpen, setArchiveOpen] = useState(false)
+    const [archiveVersion, setArchiveVersion] = useState(0)
+    useEffect(() => {
+        if (!archiveOpen) return
+        let active = true
+        setArchive(null); setArchiveError(false); setArchiveBusy(true)
+        api.get('/load-control/device-health-history', { params: { days, limit: 100 }, timeout: 10000 })
+            .then(({data}) => { if (active) setArchive(data) })
+            .catch(() => { if (active) setArchiveError(true) })
+            .finally(() => { if (active) setArchiveBusy(false) })
+        return () => { active = false }
+    }, [days, archiveOpen, archiveVersion])
+    const moreHistory = async () => {
+        if (!archive?.next_before || archiveBusy) return
+        const cursor = archive.next_before
+        setArchiveBusy(true); setArchiveError(false)
+        try {
+            const {data} = await api.get('/load-control/device-health-history', { params: { days, limit: 100, before: cursor }, timeout: 10000 })
+            setArchive(old => old?.next_before === cursor && old.days === days ? {...data, items: [...old.items, ...data.items]} : old)
+        } catch { setArchiveError(true) }
+        finally { setArchiveBusy(false) }
+    }
     useEffect(() => {
         localStorage.setItem('deviceHealthWarning', String(warning))
         localStorage.setItem('deviceHealthCritical', String(critical))
@@ -24,7 +50,7 @@ export default function DeviceHealth() {
             if (pending) return
             pending = true
             try {
-                const { data } = await api.get('/load-control/device-diagnostics', { params: { days: 1 }, timeout: 10000 })
+                const { data } = await api.get('/load-control/device-health-history', { params: { days: 1, limit: 200 }, timeout: 10000 })
                 if (active) { setReport(data); setError(false) }
             } catch { if (active) setError(true) }
             finally { pending = false; if (active) setNow(Date.now()) }
@@ -33,9 +59,11 @@ export default function DeviceHealth() {
         const timer = setInterval(refresh, 15000)
         return () => { active = false; clearInterval(timer) }
     }, [])
-    const history = (report?.recent || []).filter(row => row.event === 'device_health')
+    const history = (report?.items || []).filter(row => row.event === 'device_health')
     const latest = [...new Map([...history].reverse().map(row => [row.installation_id || 'legacy:' + row.username, row])).values()]
-    const visibleHistory = selected ? history.filter(row => (row.installation_id || 'legacy:' + row.username) === selected) : history
+    const archiveRows = archive?.items || []
+    const archiveDevices = [...new Map([...archiveRows, ...latest].map(row => [row.installation_id || 'legacy:' + row.username, row])).values()]
+    const visibleHistory = selected ? archiveRows.filter(row => (row.installation_id || 'legacy:' + row.username) === selected) : archiveRows
     const battery = value => value == null ? 'N/D' : value + '%' + (value < critical ? ' · Crítica' : value < warning ? ' · Baja' : '')
     return <section className="space-y-3 rounded-xl border p-4">
         <h2 className="text-lg font-semibold">Salud de dispositivos</h2>
@@ -61,9 +89,15 @@ export default function DeviceHealth() {
                 <p className="text-muted text-xs">{new Date(row.at).toLocaleString()}</p>
             </article>)}
         </div>
-        <details><summary>Historial reciente ({visibleHistory.length})</summary>
-            <label>Equipo <select value={selected} onChange={e => setSelected(e.target.value)}><option value="">Todos</option>{latest.map(row => <option key={row.installation_id || 'legacy:' + row.username} value={row.installation_id || 'legacy:' + row.username}>{row.username} · {row.installation_id || 'Sin identificador'}</option>)}</select></label>
+        <details onToggle={e => setArchiveOpen(e.currentTarget.open)}><summary>Historial de salud ({visibleHistory.length})</summary>
+            <label>Período <select disabled={archiveBusy} value={days} onChange={e => setDays(Number(e.target.value))}>{[1,7,14,31].map(n => <option key={n} value={n}>{n} días</option>)}</select></label>
+            <button type="button" disabled={archiveBusy} onClick={() => setArchiveVersion(v => v+1)}>Actualizar historial</button>
+            {archiveError && <p role="alert">No se pudo cargar el historial.</p>}
+            {archiveBusy && <p>Cargando historial…</p>}
+            <p className="text-muted text-xs">El filtro de equipo se aplica a las páginas cargadas.</p>
+            <label>Equipo <select value={selected} onChange={e => setSelected(e.target.value)}><option value="">Todos</option>{archiveDevices.map(row => <option key={row.installation_id || 'legacy:' + row.username} value={row.installation_id || 'legacy:' + row.username}>{row.username} · {row.installation_id || 'Sin identificador'}</option>)}</select></label>
             {visibleHistory.map((row, i) => <p key={i} className="text-sm">{new Date(row.at).toLocaleString()} · {row.username} · Celular {battery(row.battery_percent)} · Auricular {battery(row.headset_battery_percent)}</p>)}
+            {archive?.next_before && <button type="button" disabled={archiveBusy} onClick={moreHistory}>Cargar más reportes</button>}
         </details>
     </section>
 }
