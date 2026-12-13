@@ -596,6 +596,28 @@ public final class MainActivity extends Activity {
             }
             knownTasks=availableTasks;
             text("Actualización automática cada 15 segundos mientras estés en esta pantalla.",13);
+            if(!isController() && !isPalletizer()){
+                int total=0,done=0;
+                for(int t=0;t<trucks.length();t++){
+                    JSONArray ls=trucks.getJSONObject(t).getJSONArray("loads");
+                    for(int l=0;l<ls.length();l++){
+                        JSONArray cs=ls.getJSONObject(l).getJSONArray("canchas");
+                        for(int c=0;c<cs.length();c++){
+                            JSONObject tc=cs.getJSONObject(c);
+                            if(!canSeeCourt(tc))continue;
+                            total++;if(processState(tc).equals("Finalizados"))done++;
+                        }
+                    }
+                }
+                content=card(BORDER);text("Mis tareas: "+done+" de "+total+" finalizadas",18);
+                android.widget.ProgressBar progress=new android.widget.ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+                progress.setMax(Math.max(1,total));progress.setProgress(done);content.addView(progress);
+                Spinner options=new Spinner(this);
+                options.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Todos","En curso","Sin iniciar","Pausados","Finalizados"}));
+                content.addView(options);options.setSelection(Arrays.asList("Todos","En curso","Sin iniciar","Pausados","Finalizados").indexOf(filter));
+                button("Aplicar filtro",()->{filter=options.getSelectedItem().toString();listLoads();});
+                content=body;
+            }
             int found=0;
             for(int t=0;t<trucks.length();t++) { JSONObject truck=trucks.getJSONObject(t); JSONArray loads=truck.getJSONArray("loads");
                 JSONObject controlProgress=truck.optJSONObject("control_progress");boolean controlDone=isController()&&controlProgress!=null&&controlProgress.optBoolean("completed");
@@ -635,30 +657,18 @@ public final class MainActivity extends Activity {
                 content=body;
                 content=disclosure("Ver resumen y pallets del camión");
                 truckSummary(summary,truck.optString("planning_status").equals("pending"));
-                content=body;LinearLayout tasksPanel=disclosure("Elegir tarea");content=tasksPanel;
-                if(!filter.equals("Todos"))tasksPanel.setVisibility(View.VISIBLE);
-                Spinner options=new Spinner(this);options.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Todos","En curso","Sin iniciar","Pausados","Finalizados"}));
-                content.addView(options);options.setSelection(Arrays.asList("Todos","En curso","Sin iniciar","Pausados","Finalizados").indexOf(filter));
-                button("Aplicar filtro",()->{filter=options.getSelectedItem().toString();listLoads();});
-                for(int l=0;l<loads.length();l++) { JSONObject item=loads.getJSONObject(l); JSONArray courts=item.getJSONArray("canchas"); boolean show=false;
-                    for(int c=0;c<courts.length();c++) if(matches(courts.getJSONObject(c))) show=true;
-                    if(show) {
-                        found++;content=tasksPanel;LinearLayout loadPanel=disclosure("Reparto "+item.optString("reparto"));content=loadPanel;
-                        int done=0,total=0;
-                        for(int c=0;c<courts.length();c++){
-                            JSONObject taskCourt=courts.getJSONObject(c);
-                            if(!canSeeCourt(taskCourt))continue;
-                            total++;if(processState(taskCourt).equals("Finalizados"))done++;
-                        }
-                        text("Tus canchas: "+done+" de "+total+" finalizadas",14);
-                        for(int c=0;c<courts.length();c++){
-                            JSONObject taskCourt=courts.getJSONObject(c);if(!matches(taskCourt))continue;
-                            gap(8);text("Cancha "+taskCourt.optInt("numero")+" · "+processState(taskCourt),18);
-                            if(taskCourt.optBoolean("assistance",false))text("Refuerzo de hoy · Solo los productos que te asignó el supervisor",14);
-                            text(taskCourt.optInt("cantidad")+" productos",14);
-                            button("Ver cancha "+taskCourt.optInt("numero")+" →",()->openLoad(item.optInt("id"),taskCourt.optInt("numero")));
-                        }
-                        content=tasksPanel;
+                content=body;
+                for(int l=0;l<loads.length();l++) {
+                    JSONObject item=loads.getJSONObject(l); JSONArray courts=item.getJSONArray("canchas");
+                    for(int c=0;c<courts.length();c++){
+                        JSONObject taskCourt=courts.getJSONObject(c);if(!matches(taskCourt))continue;
+                        found++;content=card(BORDER);
+                        text("Camión "+truck.optString("truck")+" · Reparto "+item.optString("reparto"),14);
+                        text("Cancha "+taskCourt.optInt("numero")+" · "+processState(taskCourt),18);
+                        if(taskCourt.optBoolean("assistance",false))text("Refuerzo de hoy · Solo los productos que te asignó el supervisor",14);
+                        text(taskCourt.optInt("cantidad")+" productos",14);
+                        button("Ver cancha "+taskCourt.optInt("numero")+" →",()->openLoad(item.optInt("id"),taskCourt.optInt("numero")));
+                        content=body;
                     }
                 }
                 if(isController()){
