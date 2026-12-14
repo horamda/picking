@@ -320,3 +320,43 @@ def import_diagnostics():
         'article_count': Article.query.count() if 'articulos' in tables else 0,
         'last_csv_upload': uploaded_file_to_dict(last_upload) if last_upload else None,
     })
+
+
+@articles_bp.route('/<int:article_id>/smart-pallet', methods=['GET','PUT','DELETE'])
+@roles_required('administrador', 'supervisor')
+def smart_pallet_profile(article_id):
+    from services.smart_pallet_profile import KEY, normalize_profile
+    query = Article.query.filter_by(id=article_id)
+    if request.method != 'GET':
+        query = query.with_for_update().populate_existing()
+    article = query.first()
+    if not article:
+        return jsonify(error='Artículo no encontrado'),404
+    metadata = dict(article.datos_logisticos or {})
+    previous = metadata.get(KEY)
+    if request.method == 'GET':
+        return jsonify(profile=previous, sku=article.sku)
+    data = request.get_json(silent=True)
+    if not isinstance(data,dict) or 'previous' not in data:
+        return jsonify(error='Falta versión anterior'),400
+    if data['previous'] != previous:
+        return jsonify(error='Perfil modificado; volver a cargar'),409
+    reason = data.get('reason')
+    if not isinstance(reason,str) or not reason.strip() or len(reason)>500:
+        return jsonify(error='Ingresá un motivo de hasta 500 caracteres'),400
+    try:
+        if request.method == 'DELETE':
+            if previous is None:
+                return jsonify(error='Perfil inexistente'),404
+            profile = normalize_profile(dict(previous,active=False))
+        else:
+            profile = normalize_profile(data.get('profile'))
+    except ValueError as exc:
+        return jsonify(error=str(exc)),422
+    metadata[KEY] = profile
+    article.datos_logisticos = metadata
+    db.session.add(LogEntry(user_id=g.current_user.id,action='editar_perfil_smart_pallet',
+        entity='articulo',entity_id=article.id,
+        details=json.dumps(dict(before=previous,after=profile,reason=reason.strip()),ensure_ascii=False)))
+    db.session.commit()
+    return jsonify(profile=profile,sku=article.sku)
