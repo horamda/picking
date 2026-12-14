@@ -1,14 +1,16 @@
 """Small-instance exact benchmark; not a production planner."""
 from functools import lru_cache
-from math import ceil
+from collections import Counter
 from .smart_pallet_shadow import optimize, valid
 
 def benchmark(layers, height_mm, weight_g, max_layers=12):
+    if type(max_layers) is not int or not 0 <= max_layers <= 12:
+        raise ValueError('max_layers must be an integer between 0 and 12')
     layers = tuple(layers)
     heuristic = optimize(layers, height_mm, weight_g)
     n = len(layers)
-    lower = max(ceil(sum(x.height_mm for x in layers)/height_mm),
-                ceil(sum(x.weight_g for x in layers)/weight_g),
+    lower = max((sum(x.height_mm for x in layers)+height_mm-1)//height_mm,
+                (sum(x.weight_g for x in layers)+weight_g-1)//weight_g,
                 sum(x.must_be_bottom for x in layers))
     result = dict(heuristic_count=len(heuristic), lower_bound=lower,
                   best_count=len(heuristic), optimal=len(heuristic)==lower,
@@ -53,5 +55,9 @@ def benchmark(layers, height_mm, weight_g, max_layers=12):
             subset = (subset-1)&mask
         return best
     stacks = [[layers[i] for i in order] for order in partition((1<<n)-1)]
+    if (Counter(x.id for s in stacks for x in s) != Counter(x.id for x in layers)
+            or not all(valid(s,height_mm,weight_g) for s in stacks)
+            or not lower <= len(stacks) <= len(heuristic)):
+        raise RuntimeError('Exact benchmark returned an inconsistent solution')
     result.update(best_count=len(stacks),optimal=True,stacks=stacks)
     return result
