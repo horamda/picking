@@ -131,6 +131,11 @@ def import_logistics_xlsx(raw, apply=False, user_id=None):
             warnings.append(dict(row=item['row'], sku=item['sku'], warning=item['warning']))
         after = {field: item[field] for field in fields}
         before = {field: getattr(article, field) for field in fields}
+        from services.smart_pallet_profile import KEY
+        after['datos_logisticos'] = dict(after['datos_logisticos'])
+        after['datos_logisticos'].pop(KEY, None)
+        if KEY in (before['datos_logisticos'] or {}):
+            after['datos_logisticos'][KEY] = before['datos_logisticos'][KEY]
         if any(before[field] != after[field] for field in fields):
             changes.append(dict(article=article, row=item['row'], sku=item['sku'], before=before, after=after))
     if apply and errors:
