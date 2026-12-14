@@ -33,14 +33,17 @@ def optimize(layers, height_mm, weight_g):
     layers = tuple(layers)
     if any(type(v) is not int or v <= 0 for v in (height_mm, weight_g)):
         raise ValueError("Invalid limits")
+    if any(not isinstance(x, Layer) or not isinstance(x.id, str) or not x.id.strip() for x in layers):
+        raise ValueError('Each layer requires a nonempty string ID')
     if len({x.id for x in layers}) != len(layers):
         raise ValueError("Duplicate layer ID")
     for x in layers:
-        if (not x.id or not x.family or type(x.complete) is not bool
+        if (not isinstance(x.family, str) or not x.family.strip() or type(x.complete) is not bool
             or type(x.must_be_bottom) is not bool
             or any(type(v) is not int or v <= 0 for v in (x.height_mm, x.weight_g))
             or type(x.max_above_g) is not int or x.max_above_g < 0
             or not isinstance(x.allowed_above, tuple)
+            or any(not isinstance(f, str) or not f.strip() for f in x.allowed_above)
             or not valid([x], height_mm, weight_g)):
             raise ValueError("Invalid or oversized layer: " + x.id)
     keys = (
